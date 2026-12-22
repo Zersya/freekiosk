@@ -43,11 +43,24 @@ jobs:
           $success = $false
           while ($attempts -lt 2 -and -not $success) {
             $attempts++
-            npx react-native run-windows --release --arch x64 --no-packager --no-launch --singleproc --deploy-from-layout --no-telemetry --logging
+            npx react-native run-windows --release --arch x64 --no-packager --no-launch --no-deploy --singleproc --no-telemetry --logging
             if ($LASTEXITCODE -eq 0) { $success = $true }
             elseif ($attempts -lt 2) { Write-Host "Build failed, retrying..." }
           }
           if (-not $success) { exit 1 }
+          $recipe = (Resolve-Path "windows\FreeKiosk.Package\bin\x64\Release\FreeKiosk.Package.build.appxrecipe").Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = (& $vswhere -version "[17.0,18.0)" -latest -property installationPath).Trim()
+          $deployExe = Join-Path $vsPath "Common7\IDE\DeployAppRecipe.exe"
+          if (-not (Test-Path $deployExe)) { Write-Error "DeployAppRecipe.exe not found at $deployExe"; exit 1 }
+          & $deployExe $recipe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Appx cmdlets require Windows PowerShell 5.1 (pwsh 7 fails with 0x80131539 on windows-2022)
+          $pfn = (powershell -NoProfile -NonInteractive -Command "(Get-AppxPackage -Name 'FreeKiosk').PackageFamilyName").Trim()
+          if (-not $pfn) { Write-Error "FreeKiosk package not found after deploy"; exit 1 }
+          Write-Host "Deployed PackageFamilyName: $pfn"
+          CheckNetIsolation LoopbackExempt -a -n=$pfn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build and sign MSIX package
         shell: pwsh
