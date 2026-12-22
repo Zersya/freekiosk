@@ -4,7 +4,7 @@
  * status, command dispatch, JPEG frame streaming, exponential reconnect.
  */
 
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import type { AgentState } from './agentStore';
 import * as store from './agentStore';
 import { collectStatusTree } from '../status/deviceStatus';
@@ -51,6 +51,17 @@ export interface AgentDeps {
 }
 
 const CAPABILITIES = ['status', 'commands', 'stream', 'install'];
+const STATUS_SYNC_COMMANDS = new Set([
+  'setVolume',
+  'setBrightness',
+  'kioskMode',
+  'screenOn',
+  'screenOff',
+  'screensaverOn',
+  'screensaverOff',
+  'wake',
+  'setUrl',
+]);
 const STATUS_INTERVAL_MS = 30_000;
 const BACKOFF_INITIAL_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
@@ -187,7 +198,7 @@ export class WindowsMdmAgent {
             model: info.model,
             manufacturer: info.manufacturer,
             androidVersion: info.osVersion,
-            platform: 'windows',
+            platform: Platform?.OS === 'macos' ? 'macos' : 'windows',
           },
         })
       );
@@ -314,6 +325,9 @@ export class WindowsMdmAgent {
       data,
       error: success ? undefined : (data.error as string | undefined),
     });
+    if (success && STATUS_SYNC_COMMANDS.has(command)) {
+      void this.sendStatus();
+    }
   }
 
   private send(payload: Record<string, unknown>): void {

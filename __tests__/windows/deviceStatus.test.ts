@@ -85,4 +85,52 @@ describe('buildStatusTree', () => {
     const tree = buildStatusTree({ ...fixture, ip: '' });
     expect(tree.wifi.connected).toBe(false);
   });
+
+  it('sets accessibilityCapture and macPermissions when macPermissions is provided', () => {
+    const macPermissions = {
+      accessibility: true,
+      postEvent: true,
+      screenRecording: true,
+      loginItemEnabled: false,
+    };
+    const tree = buildStatusTree({ ...fixture, platform: 'macos', macPermissions });
+    const sc = tree.device.screenCapture as { accessibilityCapture: boolean };
+    expect(sc.accessibilityCapture).toBe(true);
+    expect(tree.device.macPermissions).toEqual(macPermissions);
+  });
+
+  it('sets accessibilityCapture false when macPermissions accessibility is false', () => {
+    const tree = buildStatusTree({
+      ...fixture,
+      platform: 'macos',
+      macPermissions: { accessibility: false, postEvent: false, screenRecording: true },
+    });
+    const sc = tree.device.screenCapture as { accessibilityCapture: boolean };
+    expect(sc.accessibilityCapture).toBe(false);
+  });
+
+  it('overrides screen.brightness when real brightness is provided and falls back otherwise', () => {
+    const withReal = buildStatusTree({
+      ...fixture,
+      platform: 'macos',
+      brightness: 61,
+      app: { ...fixture.app, brightness: 100 },
+    });
+    expect(withReal.screen.brightness).toBe(61);
+
+    const withUnsupported = buildStatusTree({
+      ...fixture,
+      platform: 'macos',
+      brightness: -1,
+      app: { ...fixture.app, brightness: 77 },
+    });
+    expect(withUnsupported.screen.brightness).toBe(77);
+
+    const withAbsent = buildStatusTree({
+      ...fixture,
+      platform: 'macos',
+      app: { ...fixture.app, brightness: 45 },
+    });
+    expect(withAbsent.screen.brightness).toBe(45);
+  });
 });

@@ -220,7 +220,14 @@ const ExternalAppOverlay: React.FC<ExternalAppOverlayProps> = ({
   // Multi-app mode: show app grid (home screen)
   if (isMultiAppMode && !isAppLaunched) {
     return (
-      <View style={styles.container} onTouchStart={handleGridTouch}>
+      <View
+        style={styles.container}
+        onTouchStart={handleGridTouch}
+        onStartShouldSetResponderCapture={(event) => {
+          handleGridTouch(event);
+          return false;
+        }}
+      >
         {showStatusBar && (
           <StatusBar
             showBattery={showBattery}

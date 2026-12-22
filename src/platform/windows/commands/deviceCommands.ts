@@ -6,12 +6,20 @@
  * like Android's HttpServerModule.dispatchCommand does.
  */
 
-import { NativeModules, DeviceEventEmitter } from 'react-native';
+import { NativeModules, DeviceEventEmitter, Platform } from 'react-native';
 import { getVkCode, REMOTE_KEY_VK, MODIFIER_VK } from '../input/keymap';
 import { resolvePoint, CAPTURE_MAX_DIMENSION } from '../input/coords';
 import { installMsix, uninstallMsix } from '../apps/msixInstaller';
+import { installMacPackage, uninstallMacPackage } from '../../macos/apps/macosInstaller';
 
-const { InputInjectionModule, ScreenshotModule, PackageInstallModule } = NativeModules;
+const {
+  InputInjectionModule,
+  ScreenshotModule,
+  PackageInstallModule,
+  AudioControlModule,
+  KioskModule,
+  AppLauncherModule,
+} = NativeModules;
 
 const REMOTE_KEY_USAGE =
   'Use up, down, left, right, select, back, home, menu, playpause, play, pause, stop, next, previous, volumeup, volumedown, mute';
@@ -86,7 +94,7 @@ async function handleRemoteSwipe(command: string, params: Params): Promise<Resul
 
 async function handleRemoteKey(params: Params): Promise<Result> {
   const key = String(params.key ?? '').toLowerCase();
-  const vk = REMOTE_KEY_VK[key];
+  const vk = REMOTE_KEY_VK[key] ?? getVkCode(key);
   if (vk === undefined) {
     return {
       executed: false,
@@ -168,6 +176,168 @@ async function handleKeyboardText(params: Params): Promise<Result> {
   }
 }
 
+async function handleSetVolume(command: string, params: Params): Promise<Result | null> {
+  if (typeof AudioControlModule?.setVolume !== 'function') return null;
+  const raw = Number(params.value ?? params.level);
+  if (!Number.isFinite(raw)) {
+    return { executed: false, command, error: 'Volume value must be a number (0-100)' };
+  }
+  const volume = Math.round(clamp(raw, 0, 100));
+  try {
+    await AudioControlModule.setVolume(volume);
+    DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify({ value: volume }) });
+    return { executed: true, success: true, command, volume };
+  } catch (e) {
+    return { executed: false, command, error: errorMessage(e) };
+  }
+}
+
+async function handleMacCommand(command: string, params: Params): Promise<Result | null> {
+  if (Platform?.OS !== 'macos') return null;
+
+  switch (command) {
+    case 'setBrightness': {
+      if (typeof KioskModule?.setBrightness !== 'function') return null;
+      const raw = Number(params.value ?? params.level);
+      if (!Number.isFinite(raw)) {
+        return { executed: false, command, error: 'Brightness value must be a number (0-100)' };
+      }
+      const brightness = Math.round(clamp(raw, 0, 100));
+      try {
+        await KioskModule.setBrightness(brightness);
+        DeviceEventEmitter.emit('onApiCommand', {
+          command,
+          params: JSON.stringify({ value: brightness }),
+        });
+        return { executed: true, success: true, command, brightness };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'tts': {
+      if (typeof AudioControlModule?.speakText !== 'function') return null;
+      const text = String(params.text ?? '').trim();
+      if (!text) {
+        return { executed: false, command, error: 'text is required' };
+      }
+      try {
+        await AudioControlModule.speakText(text, String(params.language ?? ''));
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'toast': {
+      if (typeof KioskModule?.showToast !== 'function') return null;
+      const text = String(params.text ?? '').trim();
+      if (!text) {
+        return { executed: false, command, error: 'text is required' };
+      }
+      const durationMs = clamp(Number(params.duration ?? 3500) || 3500, 1000, 15000);
+      try {
+        await KioskModule.showToast(text, durationMs);
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'screenOn':
+    case 'wake': {
+      if (typeof KioskModule?.turnScreenOn !== 'function') return null;
+      try {
+        await KioskModule.turnScreenOn();
+        DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify(params) });
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'screenOff': {
+      if (typeof KioskModule?.turnScreenOff !== 'function') return null;
+      try {
+        await KioskModule.turnScreenOff();
+        DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify(params) });
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'lockDevice': {
+      if (typeof KioskModule?.lockScreen !== 'function') return null;
+      try {
+        await KioskModule.lockScreen();
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'restartUi': {
+      if (typeof KioskModule?.restartApp !== 'function') return null;
+      try {
+        await KioskModule.restartApp();
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'reboot': {
+      if (typeof KioskModule?.reboot !== 'function') return null;
+      try {
+        await KioskModule.reboot();
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'clearCache': {
+      if (typeof KioskModule?.clearWebViewCache !== 'function') return null;
+      try {
+        await KioskModule.clearWebViewCache();
+        DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify(params) });
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'kioskMode': {
+      if (typeof KioskModule?.setKioskMode !== 'function') return null;
+      const enabled = Boolean(params.enabled ?? params.value);
+      try {
+        await KioskModule.setKioskMode(enabled);
+        DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify({ enabled }) });
+        return { executed: true, success: true, command, enabled };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'bringToFront': {
+      if (typeof KioskModule?.bringToFront !== 'function') return null;
+      try {
+        await KioskModule.bringToFront();
+        DeviceEventEmitter.emit('onApiCommand', { command, params: JSON.stringify(params) });
+        return { executed: true, success: true, command };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    case 'launchApp': {
+      if (typeof AppLauncherModule?.launchExternalApp !== 'function') return null;
+      const pkg = String(params.package ?? '').trim();
+      if (!pkg) {
+        return { executed: false, command, error: 'package is required' };
+      }
+      try {
+        await AppLauncherModule.launchExternalApp(pkg);
+        return { executed: true, success: true, command, package: pkg };
+      } catch (e) {
+        return { executed: false, command, error: errorMessage(e) };
+      }
+    }
+    default:
+      return null;
+  }
+}
+
 export async function dispatchDeviceCommand(command: string, params: Params): Promise<Result> {
   switch (command) {
     case 'remoteTap':
@@ -184,9 +354,42 @@ export async function dispatchDeviceCommand(command: string, params: Params): Pr
     case 'keyboardText':
     case 'remoteText':
       return handleKeyboardText(params);
+    case 'setVolume': {
+      const handled = await handleSetVolume(command, params);
+      if (handled) return handled;
+      break;
+    }
+    case 'audioBeep': {
+      if (typeof AudioControlModule?.playBeep === 'function') {
+        try {
+          await AudioControlModule.playBeep();
+          return { executed: true, success: true, command };
+        } catch (e) {
+          return { executed: false, command, error: errorMessage(e) };
+        }
+      }
+      break;
+    }
+    case 'audioStop': {
+      if (typeof AudioControlModule?.stopAudio === 'function') {
+        try {
+          await AudioControlModule.stopAudio();
+          return { executed: true, success: true, command };
+        } catch (e) {
+          return { executed: false, command, error: errorMessage(e) };
+        }
+      }
+      break;
+    }
     case 'installApk':
+      if (Platform?.OS === 'macos') {
+        return installMacPackage(params);
+      }
       return installMsix(params);
     case 'uninstallApk':
+      if (Platform?.OS === 'macos') {
+        return uninstallMacPackage(params);
+      }
       return uninstallMsix(params);
     case 'listInstalledApps': {
       try {
@@ -198,12 +401,16 @@ export async function dispatchDeviceCommand(command: string, params: Params): Pr
     }
   }
 
+  const macHandled = await handleMacCommand(command, params);
+  if (macHandled) return macHandled;
+
   if (WINDOWS_UNSUPPORTED.includes(command)) {
+    const osLabel = Platform?.OS === 'macos' ? 'macOS' : 'Windows';
     return {
       executed: false,
       success: false,
       command,
-      error: `${command} is not supported on Windows`,
+      error: `${command} is not supported on ${osLabel}`,
     };
   }
 

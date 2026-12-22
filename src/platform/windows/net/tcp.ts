@@ -5,7 +5,7 @@
  * the native side exchanges base64.
  */
 
-import { NativeModules, DeviceEventEmitter } from 'react-native';
+import { NativeModules, DeviceEventEmitter, NativeEventEmitter, Platform } from 'react-native';
 import {
   base64Decode,
   base64Encode,
@@ -86,21 +86,29 @@ function ensureListeners(): void {
   if (listenersRegistered) return;
   listenersRegistered = true;
 
-  DeviceEventEmitter.addListener('tcpConnection', (event: TcpConnectionEvent) => {
+  // On macOS, TcpSocketModule subclasses RCTEventEmitter so we must subscribe
+  // via NativeEventEmitter(TcpSocketModule) for startObserving() to fire and
+  // events to arrive under both Legacy and Bridgeless New Architecture.
+  const emitter =
+    Platform?.OS === 'macos' && TcpSocketModule
+      ? new NativeEventEmitter(TcpSocketModule)
+      : DeviceEventEmitter;
+
+  emitter.addListener('tcpConnection', (event: TcpConnectionEvent) => {
     serversById.get(event.serverId)?.handleConnectionEvent(event);
   });
 
-  DeviceEventEmitter.addListener('tcpData', (event: TcpDataEvent) => {
+  emitter.addListener('tcpData', (event: TcpDataEvent) => {
     const h = socketHandlers.get(event.socketId);
     h?.onData?.(bytesToBinaryString(base64Decode(event.data)));
   });
 
-  DeviceEventEmitter.addListener('tcpError', (event: TcpErrorEvent) => {
+  emitter.addListener('tcpError', (event: TcpErrorEvent) => {
     const h = socketHandlers.get(event.socketId);
     h?.onError?.(event.error);
   });
 
-  DeviceEventEmitter.addListener('tcpClose', (event: TcpCloseEvent) => {
+  emitter.addListener('tcpClose', (event: TcpCloseEvent) => {
     const h = socketHandlers.get(event.socketId);
     socketHandlers.delete(event.socketId);
     h?.onClose?.(event.socketId);

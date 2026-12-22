@@ -53,5 +53,5 @@ export function createManagedApp(
  * Validate a package name format
  */
 export function isValidPackageName(pkg: string): boolean {
-  return /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(pkg);
+  return /^[a-zA-Z][a-zA-Z0-9_-]*(\.[a-zA-Z][a-zA-Z0-9_-]*)+$/.test(pkg);
 }

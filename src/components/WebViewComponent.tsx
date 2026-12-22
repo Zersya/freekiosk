@@ -10,6 +10,7 @@ import {
   ScrollView,
   Linking,
   NativeModules,
+  Platform,
   findNodeHandle
 } from 'react-native';
 
@@ -297,6 +298,23 @@ const WebViewComponent = forwardRef<WebViewComponentRef, WebViewComponentProps>(
     }
   }, [jsToExecute, loading, onJsExecuted]);
 
+  // Safety net: never leave the Loading... overlay stuck forever if a platform
+  // WebView misses onLoadStart/onLoadEnd (e.g. recycled or cached navigation).
+  React.useEffect(() => {
+    if (loading && !error && !loadingTimeoutRef.current) {
+      loadingTimeoutRef.current = setTimeout(() => {
+        setLoading(false);
+        loadingTimeoutRef.current = null;
+      }, 10000);
+    }
+    return () => {
+      if (loadingTimeoutRef.current) {
+        clearTimeout(loadingTimeoutRef.current);
+        loadingTimeoutRef.current = null;
+      }
+    };
+  }, [loading, error]);
+
   // Cleanup loading timeout on unmount
   React.useEffect(() => {
     return () => {
@@ -395,9 +413,12 @@ const WebViewComponent = forwardRef<WebViewComponentRef, WebViewComponentProps>(
       }
     }
 
-    // Tap detection for 5-tap - Use touchend on mobile (click doesn't always fire)
-    // Send coordinates for spatial proximity detection
+    // Tap detection for 5-tap - Use touchend on mobile (click doesn't always fire),
+    // and click on desktop (macOS/Windows) where mouse clicks do not fire touchend.
+    // Guard against double-counting when mobile synthesizes a click after touchend.
+    var lastTouchEndTs = 0;
     document.addEventListener('touchend', function(e) {
+      lastTouchEndTs = Date.now();
       if (e.changedTouches && e.changedTouches.length > 0) {
         var touch = e.changedTouches[0];
         window.ReactNativeWebView.postMessage(JSON.stringify({
@@ -411,6 +432,13 @@ const WebViewComponent = forwardRef<WebViewComponentRef, WebViewComponentProps>(
     // Click handler for desktop/fallback - Also send user-interaction for screensaver reset
     document.addEventListener('click', function(e) {
       sendInteraction();
+      if (Date.now() - lastTouchEndTs > 500) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: 'FIVE_TAP_CLICK',
+          x: e.clientX,
+          y: e.clientY
+        }));
+      }
     }, true);
 
     // Scroll avec throttling (évite 50+ msg/sec)
@@ -1000,7 +1028,7 @@ const WebViewComponent = forwardRef<WebViewComponentRef, WebViewComponentProps>(
 
         onMessage={onMessageHandler}
 
-        startInLoadingState={true}
+        startInLoadingState={Platform.OS !== 'macos'}
 
         onShouldStartLoadWithRequest={(request: ShouldStartLoadRequest) => {
           // Security: Block dangerous URL schemes

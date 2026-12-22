@@ -117,6 +117,32 @@ describe('dispatchDeviceCommand', () => {
     expect(mockSwipe).toHaveBeenCalledWith(0.5, 1, 0.5, 0, 400);
   });
 
+  it('remoteTap propagates native rejection as executed false', async () => {
+    mockTap.mockRejectedValue(
+      new Error('macOS Accessibility permission required for Remote Assist input.')
+    );
+    const result = await dispatchDeviceCommand('remoteTap', { x: 540, y: 304 });
+    expect(result.executed).toBe(false);
+    expect(result.command).toBe('remoteTap');
+    expect(result.error).toContain('Accessibility permission required');
+  });
+
+  it('remoteSwipe propagates native rejection as executed false', async () => {
+    mockSwipe.mockRejectedValue(
+      new Error('macOS Accessibility permission required for Remote Assist input.')
+    );
+    const result = await dispatchDeviceCommand('remoteSwipe', {
+      x1: 540,
+      y1: 608,
+      x2: 540,
+      y2: 0,
+      duration: 400,
+    });
+    expect(result.executed).toBe(false);
+    expect(result.command).toBe('remoteSwipe');
+    expect(result.error).toContain('Accessibility permission required');
+  });
+
   it('listInstalledApps parses the native JSON', async () => {
     mockListPackages.mockResolvedValue('[{"packageName":"a","versionCode":1,"versionName":"1.0.0.0"}]');
     const result = await dispatchDeviceCommand('listInstalledApps', {});

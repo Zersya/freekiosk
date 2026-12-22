@@ -28,9 +28,9 @@ import { mdmAgent } from '../utils/MdmAgentModule';
 import KioskModule from '../utils/KioskModule';
 import MdmEnrollmentQrScanner from './MdmEnrollmentQrScanner';
 import type { MdmEnrollmentQrPayload } from '../utils/mdmEnrollmentQr';
-import { IS_WINDOWS } from '../platform/windows/isWindows';
+import { IS_DESKTOP } from '../platform/windows/isWindows';
 
-const MDM_AGENT_SUPPORTED = Platform.OS === 'android' || IS_WINDOWS;
+const MDM_AGENT_SUPPORTED = Platform.OS === 'android' || IS_DESKTOP;
 
 interface ApiSettingsSectionProps {
   onSettingsChanged?: () => void;
@@ -543,7 +543,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           />
 
           {/* Remote Screenshot (MediaProjection) */}
-          {!IS_WINDOWS && (
+          {!IS_DESKTOP && (
           <SettingsSwitch
             label="Remote Screenshot (Full Screen)"
             value={remoteScreenshot}
@@ -669,7 +669,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           )}
         </View>
 
-        {!mdmEnrolled && !IS_WINDOWS && (
+        {!mdmEnrolled && !IS_DESKTOP && (
           <TouchableOpacity
             style={styles.scanQrButton}
             onPress={() => setShowMdmQrScanner(true)}
@@ -696,7 +696,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           </Text>
         </TouchableOpacity>
 
-        {mdmEnrolled && !IS_WINDOWS && (
+        {mdmEnrolled && !IS_DESKTOP && (
           <TouchableOpacity
             style={styles.installerButton}
             onPress={() => navigation.navigate('Installer')}

@@ -25,7 +25,7 @@ import type { MediaItem, MediaFitMode } from '../../../types/mediaPlayer';
 import { generateMediaItemId, detectMediaType, isLocalMedia, getMediaDisplayName } from '../../../types/mediaPlayer';
 import FilePickerModule from '../../../utils/FilePickerModule';
 import type { PickedFile } from '../../../utils/FilePickerModule';
-import { IS_WINDOWS } from '../../../platform/windows/isWindows';
+import { IS_DESKTOP } from '../../../platform/windows/isWindows';
 
 interface GeneralTabProps {
   // Display mode
@@ -312,7 +312,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
             </SettingsInfoBox>
             
             {/* Pick from device buttons */}
-            {!IS_WINDOWS && (
+            {!IS_DESKTOP && (
             <View style={styles.pickButtonsRow}>
               <TouchableOpacity
                 style={[styles.pickButton, pickingMedia && styles.pickButtonDisabled]}
@@ -764,7 +764,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
           )}
           
           {/* Overlay Permission */}
-          {!IS_WINDOWS && (
+          {!IS_DESKTOP && (
           <SettingsSection
             variant={hasOverlayPermission ? 'success' : 'warning'}
           >
@@ -792,7 +792,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
           )}
 
           {/* Usage Stats Permission - required for auto-relaunch monitoring */}
-          {!IS_WINDOWS && (
+          {!IS_DESKTOP && (
           <SettingsSection
             variant={hasUsageStatsPermission ? 'success' : 'warning'}
           >
@@ -932,7 +932,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
       )}
       
       {/* PDF Viewer - WebView only */}
-      {displayMode === 'webview' && !IS_WINDOWS && (
+      {displayMode === 'webview' && !IS_DESKTOP && (
         <SettingsSection title="PDF Viewer" icon="file-pdf-box">
           <SettingsSwitch
             label="Inline PDF Viewer"
@@ -953,7 +953,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
       )}
       
       {/* Printing - WebView only */}
-      {displayMode === 'webview' && !IS_WINDOWS && (
+      {displayMode === 'webview' && !IS_DESKTOP && (
         <SettingsSection title="Printing" icon="printer">
           <SettingsSwitch
             label="Allow Printing"
@@ -1044,7 +1044,7 @@ const GeneralTab: React.FC<GeneralTabProps> = ({
       )}
       
       {/* Background Apps - WebView mode only */}
-      {displayMode === 'webview' && !IS_WINDOWS && (
+      {displayMode === 'webview' && !IS_DESKTOP && (
         <SettingsSection title="Background Apps" icon="apps">
           <SettingsInfoBox variant="info">
             <Text style={styles.infoText}>

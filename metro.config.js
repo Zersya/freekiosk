@@ -17,6 +17,21 @@ const WINDOWS_SHIMS = {
     'src/platform/windows/shims/asyncStorage.tsx',
 };
 
+const MACOS_SHIMS = {
+  'react-native-gesture-handler': 'src/platform/windows/shims/empty.ts',
+  '@react-native-cookies/cookies': 'src/platform/windows/shims/cookies.ts',
+  'react-native-vision-camera': 'src/platform/windows/shims/visionCamera.tsx',
+  'react-native-fs': 'src/platform/windows/shims/fs.ts',
+  'react-native-safe-area-context':
+    'src/platform/windows/shims/safeAreaContext.tsx',
+  '@react-native-community/slider': 'src/platform/windows/shims/slider.tsx',
+  '@react-native-async-storage/async-storage':
+    'src/platform/windows/shims/asyncStorage.tsx',
+  'react-native-keychain': 'src/platform/macos/shims/keychain.ts',
+  'react-native-vector-icons/MaterialCommunityIcons':
+    'src/platform/macos/shims/MaterialCommunityIcons.tsx',
+};
+
 // IMPORTANT: `loadMetroConfig` (community CLI) installs a framework-default
 // `resolveRequest` — `reactNativePlatformResolver` — that maps
 // `react-native`/`react-native/*` to the out-of-tree platform package
@@ -39,6 +54,15 @@ function resolveRequest(context, moduleName, platform) {
       return metroResolve(context, WINDOWS_WEBVIEW_ALIAS + moduleName.slice('react-native-webview'.length), platform);
     }
     const shim = WINDOWS_SHIMS[moduleName];
+    if (shim) {
+      return {
+        type: 'sourceFile',
+        filePath: path.resolve(__dirname, shim),
+      };
+    }
+  }
+  if (platform === 'macos') {
+    const shim = MACOS_SHIMS[moduleName];
     if (shim) {
       return {
         type: 'sourceFile',
@@ -80,6 +104,12 @@ const config = {
       // This prevents "npx @react-native-community/cli run-windows" from hitting: EBUSY: resource busy or locked, open msbuild.ProjectImports.zip or other files produced by msbuild
       new RegExp(`${rnwPath}/build/.*`),
       new RegExp(`${rnwPath}/target/.*`),
+      new RegExp(
+        `${path.resolve(__dirname, 'macos/Pods').replace(/[/\\]/g, '/')}.*`,
+      ),
+      new RegExp(
+        `${path.resolve(__dirname, 'macos/build').replace(/[/\\]/g, '/')}.*`,
+      ),
       /.*\.ProjectImports\.zip/,
     ],
     //

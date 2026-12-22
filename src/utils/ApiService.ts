@@ -4,11 +4,12 @@
  * Gère les commandes reçues et fournit le statut en temps réel
  */
 
-import { NativeModules, NativeEventEmitter, Platform } from 'react-native';
+import { NativeModules, NativeEventEmitter, DeviceEventEmitter, Platform } from 'react-native';
 import { httpServer } from './HttpServerModule';
 import { mqttClient } from './MqttModule';
 import { StorageService } from './storage';
 import { getSecureMqttPassword } from './secureStorage';
+import { IS_DESKTOP } from '../platform/windows/isWindows';
 
 const { HttpServerModule, MqttModule } = NativeModules;
 
@@ -35,6 +36,8 @@ export interface ApiCallbacks {
   onAutoBrightnessDisable?: () => void;
   onSetMotionAlwaysOn?: (value: boolean) => void;
   onSetMode?: (mode: 'webview' | 'external_app', target?: string) => void;
+  onKioskMode?: (enabled: boolean) => void;
+  onBringToFront?: () => void;
 }
 
 export interface AppStatus {
@@ -87,12 +90,19 @@ class ApiServiceClass {
 
     this.callbacks = callbacks;
 
-    if (Platform.OS === 'windows') {
-      // Windows: use TS implementation via httpServer.onCommand
+    if (IS_DESKTOP) {
+      // Desktop (Windows / macOS): use TS implementation via httpServer.onCommand
       this.commandUnsubscribe = httpServer.onCommand((command: string, params: Record<string, unknown>) => {
         setTimeout(() => this.handleCommand({ command, params: JSON.stringify(params) }), 0);
       });
-      console.log('ApiService: Initialized for Windows');
+      // Also listen for MDM WebSocket fallthrough commands emitted by deviceCommands.ts
+      this.commandSubscription = DeviceEventEmitter.addListener(
+        'onApiCommand',
+        (event: { command: string; params: string }) => {
+          setTimeout(() => this.handleCommand(event), 0);
+        }
+      );
+      console.log(`ApiService: Initialized for ${Platform.OS}`);
     } else if (Platform.OS === 'android' && HttpServerModule) {
       this.eventEmitter = new NativeEventEmitter(HttpServerModule);
       
@@ -333,6 +343,18 @@ class ApiServiceClass {
           }
           break;
 
+        case 'kioskMode':
+          if (this.callbacks.onKioskMode) {
+            this.callbacks.onKioskMode(Boolean(params.enabled ?? params.value));
+          }
+          break;
+
+        case 'bringToFront':
+          if (this.callbacks.onBringToFront) {
+            this.callbacks.onBringToFront();
+          }
+          break;
+
         default:
           console.warn('ApiService: Unknown command', event.command);
       }
@@ -348,8 +370,8 @@ class ApiServiceClass {
   updateStatus(status: Partial<AppStatus>): void {
     this.appStatus = { ...this.appStatus, ...status };
 
-    if (Platform.OS === 'windows') {
-      // Windows: use TS implementations
+    if (IS_DESKTOP) {
+      // Desktop (Windows / macOS): use TS implementations
       httpServer.updateStatus({ ...this.appStatus });
       mqttClient.updateStatus({ ...this.appStatus });
     } else {

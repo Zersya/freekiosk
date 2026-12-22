@@ -4,10 +4,10 @@
  * consume both platforms identically.
  */
 
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { getAppStatus } from './appStatusStore';
 
-const { SystemInfoModule, AudioControlModule, ScreenshotModule, PackageInstallModule } =
+const { SystemInfoModule, AudioControlModule, ScreenshotModule, PackageInstallModule, KioskModule } =
   NativeModules;
 
 export interface PlatformInfo {
@@ -19,7 +19,15 @@ export interface PlatformInfo {
   machineId: string;
 }
 
+export interface MacPermissions {
+  accessibility: boolean;
+  postEvent?: boolean;
+  screenRecording: boolean;
+  loginItemEnabled?: boolean;
+}
+
 export interface StatusInputs {
+  platform?: 'windows' | 'macos';
   platformInfo: PlatformInfo;
   appVersion: string;
   ip: string;
@@ -31,6 +39,8 @@ export interface StatusInputs {
   screen: { frameWidth: number; frameHeight: number };
   installedApps: Array<{ packageName: string; versionCode: number; versionName: string }>;
   app: Record<string, unknown>;
+  macPermissions?: MacPermissions | null;
+  brightness?: number | null;
 }
 
 export interface StatusTree {
@@ -49,6 +59,7 @@ export interface StatusTree {
 }
 
 export function buildStatusTree(i: StatusInputs): StatusTree {
+  const plat = i.platform ?? (Platform?.OS === 'macos' ? 'macos' : 'windows');
   const app = i.app;
   const battery = i.battery ?? { level: 100, charging: true };
 
@@ -75,7 +86,10 @@ export function buildStatusTree(i: StatusInputs): StatusTree {
     },
     screen: {
       on: app.screenOn ?? true,
-      brightness: app.brightness ?? 100,
+      brightness:
+        typeof i.brightness === 'number' && i.brightness >= 0
+          ? i.brightness
+          : (app.brightness ?? 100),
       screensaverActive: app.screensaverActive ?? false,
     },
     audio: {
@@ -98,16 +112,17 @@ export function buildStatusTree(i: StatusInputs): StatusTree {
       apiLevel: i.platformInfo.osBuild,
       processor: '',
       deviceName: i.platformInfo.computerName,
-      product: 'windows',
+      product: plat,
       uptime: i.uptimeSec,
-      platform: 'windows',
+      platform: plat,
       screenCapture: {
         active: true,
         deviceOwnerCapture: false,
-        accessibilityCapture: false,
+        accessibilityCapture: i.macPermissions ? Boolean(i.macPermissions.accessibility) : false,
         width: i.screen.frameWidth,
         height: i.screen.frameHeight,
       },
+      ...(i.macPermissions ? { macPermissions: i.macPermissions } : {}),
     },
     wifi: {
       ssid: '',
@@ -225,11 +240,35 @@ export async function collectStatusTree(): Promise<StatusTree> {
     );
   }, []);
 
+  const macPermissions =
+    Platform?.OS === 'macos' && typeof KioskModule?.getMacPermissions === 'function'
+      ? await safe<MacPermissions | null>(async () => {
+          const raw = await KioskModule.getMacPermissions();
+          if (!raw || typeof raw !== 'object') return null;
+          return {
+            accessibility: Boolean(raw.accessibility),
+            postEvent: raw.postEvent !== undefined ? Boolean(raw.postEvent) : undefined,
+            screenRecording: Boolean(raw.screenRecording),
+            loginItemEnabled:
+              raw.loginItemEnabled !== undefined ? Boolean(raw.loginItemEnabled) : undefined,
+          };
+        }, null)
+      : null;
+
+  const brightness =
+    Platform?.OS === 'macos' && typeof KioskModule?.getBrightness === 'function'
+      ? await safe<number | null>(async () => {
+          const level = await KioskModule.getBrightness();
+          return typeof level === 'number' && level >= 0 ? level : null;
+        }, null)
+      : null;
+
   // package.json is shipped with the bundle; version is always present.
   const pkg: { version: string } = require('../../../../package.json');
   const appVersion = pkg.version;
 
   return buildStatusTree({
+    platform: Platform?.OS === 'macos' ? 'macos' : 'windows',
     platformInfo,
     appVersion,
     ip,
@@ -241,5 +280,7 @@ export async function collectStatusTree(): Promise<StatusTree> {
     screen,
     installedApps,
     app: getAppStatus(),
+    macPermissions,
+    brightness,
   });
 }

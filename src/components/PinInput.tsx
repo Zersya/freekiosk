@@ -7,7 +7,7 @@ import BluetoothDialog from './BluetoothDialog';
 import AudioOutputDialog from './AudioOutputDialog';
 import BrightnessDialog from './BrightnessDialog';
 
-import { IS_WINDOWS } from '../platform/windows/isWindows';
+import { IS_DESKTOP } from '../platform/windows/isWindows';
 
 const { KioskModule, AudioControlModule, FlashlightModule, RotationControlModule } = NativeModules;
 
@@ -326,7 +326,7 @@ const PinInput: React.FC<PinInputProps> = ({ onSuccess }) => {
         </>
       )}
 
-      {!IS_WINDOWS && hasQuickControls && (
+      {!IS_DESKTOP && hasQuickControls && (
         <View style={styles.quickControls}>
           {showWifiButton && (
             <TouchableOpacity style={styles.quickBtn} onPress={() => setWifiDialogVisible(true)}>
@@ -387,7 +387,7 @@ const PinInput: React.FC<PinInputProps> = ({ onSuccess }) => {
         </View>
       )}
 
-      {!IS_WINDOWS && (
+      {!IS_DESKTOP && (
         <>
           <WifiDialog visible={wifiDialogVisible} onClose={() => setWifiDialogVisible(false)} />
           <BluetoothDialog visible={bluetoothDialogVisible} onClose={() => setBluetoothDialogVisible(false)} />

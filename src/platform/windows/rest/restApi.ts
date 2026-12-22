@@ -4,7 +4,7 @@
  * (X-Api-Key header), same control gating, same error strings.
  */
 
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import {
   HttpRequest,
   HttpResponse,
@@ -17,6 +17,7 @@ import { executeCommand, getAllCommands } from '../commands/executeCommand';
 import { dispatchDeviceCommand } from '../commands/deviceCommands';
 import { collectStatusTree, StatusTree } from '../status/deviceStatus';
 import { installMsix, uninstallMsix } from '../apps/msixInstaller';
+import { installMacPackage, uninstallMacPackage } from '../../macos/apps/macosInstaller';
 
 const { ScreenshotModule } = NativeModules;
 
@@ -51,7 +52,7 @@ async function handleHealth(_request: HttpRequest): Promise<HttpResponse> {
   return jsonSuccess({
     status: 'ok',
     timestamp: Math.floor(Date.now() / 1000),
-    platform: 'windows',
+    platform: Platform?.OS === 'macos' ? 'macos' : 'windows',
   });
 }
 
@@ -204,6 +205,11 @@ async function handleAppInstall(request: HttpRequest): Promise<HttpResponse> {
   if (!String(body.downloadUrl ?? '').trim()) {
     return jsonError(400, 'downloadUrl is required');
   }
+  if (Platform?.OS === 'macos') {
+    return jsonSuccess(
+      await installMacPackage({ fileName: 'app.zip', packageName: '', sha256: '', ...body })
+    );
+  }
   return jsonSuccess(
     await installMsix({ fileName: 'app.msix', packageName: '', sha256: '', ...body })
   );
@@ -214,6 +220,9 @@ async function handleAppUninstall(request: HttpRequest): Promise<HttpResponse> {
   const body = parseBody(request.body);
   if (!String(body.packageName ?? '').trim()) {
     return jsonError(400, 'packageName is required');
+  }
+  if (Platform?.OS === 'macos') {
+    return jsonSuccess(await uninstallMacPackage(body));
   }
   return jsonSuccess(await uninstallMsix(body));
 }

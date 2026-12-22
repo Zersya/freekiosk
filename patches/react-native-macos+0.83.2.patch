@@ -1,0 +1,59 @@
+diff --git a/node_modules/react-native-macos/Libraries/Text/TextInput/Singleline/macOS/RCTUISecureTextField.mm b/node_modules/react-native-macos/Libraries/Text/TextInput/Singleline/macOS/RCTUISecureTextField.mm
+index 6f332dc..3932f87 100644
+--- a/node_modules/react-native-macos/Libraries/Text/TextInput/Singleline/macOS/RCTUISecureTextField.mm
++++ b/node_modules/react-native-macos/Libraries/Text/TextInput/Singleline/macOS/RCTUISecureTextField.mm
+@@ -71,13 +71,53 @@
+ 
+ #pragma mark - RCTUISecureTextField
+ 
+-@implementation RCTUISecureTextField
++@implementation RCTUISecureTextField {
++  BOOL _shouldShowIndicators;
++  unichar _bulletCharacter;
++}
+ 
+ + (Class)cellClass
+ {
+   return RCTUISecureTextFieldCell.class;
+ }
+ 
++- (instancetype)initWithFrame:(NSRect)frameRect
++{
++  if (self = [super initWithFrame:frameRect]) {
++    _shouldShowIndicators = NO;
++    _bulletCharacter = 0xf79a;
++  }
++  return self;
++}
++
++- (BOOL)isKindOfClass:(Class)aClass
++{
++  if (aClass == [NSSecureTextField class]) {
++    return YES;
++  }
++  return [super isKindOfClass:aClass];
++}
++
++- (BOOL)_shouldShowIndicators
++{
++  return _shouldShowIndicators;
++}
++
++- (void)_setShouldShowIndicators:(BOOL)shouldShowIndicators
++{
++  _shouldShowIndicators = shouldShowIndicators;
++}
++
++- (unichar)_bulletCharacter
++{
++  return _bulletCharacter;
++}
++
++- (void)_setBulletCharacter:(unichar)bulletCharacter
++{
++  _bulletCharacter = bulletCharacter;
++}
++
+ @end
+ 
+ #endif // TARGET_OS_OSX
