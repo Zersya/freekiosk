@@ -28,6 +28,9 @@ import { mdmAgent } from '../utils/MdmAgentModule';
 import KioskModule from '../utils/KioskModule';
 import MdmEnrollmentQrScanner from './MdmEnrollmentQrScanner';
 import type { MdmEnrollmentQrPayload } from '../utils/mdmEnrollmentQr';
+import { IS_DESKTOP } from '../platform/windows/isWindows';
+
+const MDM_AGENT_SUPPORTED = Platform.OS === 'android' || IS_DESKTOP;
 
 interface ApiSettingsSectionProps {
   onSettingsChanged?: () => void;
@@ -75,7 +78,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
       const captureActive = await screenCapture.isActive();
       setRemoteScreenshotActive(captureActive);
 
-      if (Platform.OS === 'android') {
+      if (MDM_AGENT_SUPPORTED) {
         const info = await mdmAgent.getAgentInfo();
         setMdmEnabled(info.enabled);
         setMdmWsUrl(info.wsUrl || '');
@@ -315,7 +318,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
   };
 
   const handleMdmEnabledChange = async (enabled: boolean) => {
-    if (Platform.OS !== 'android') return;
+    if (!MDM_AGENT_SUPPORTED) return;
 
     setMdmLoading(true);
     try {
@@ -354,7 +357,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
 
   const handleMdmWsUrlChange = async (value: string) => {
     setMdmWsUrl(value);
-    if (Platform.OS !== 'android') return;
+    if (!MDM_AGENT_SUPPORTED) return;
     try {
       await mdmAgent.configure(value.trim(), mdmEnrollToken.trim() || null);
     } catch (_) {
@@ -364,7 +367,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
 
   const handleMdmEnrollTokenChange = async (value: string) => {
     setMdmEnrollToken(value);
-    if (Platform.OS !== 'android') return;
+    if (!MDM_AGENT_SUPPORTED) return;
     try {
       await mdmAgent.configure(mdmWsUrl.trim(), value.trim() || null);
       if (mdmEnabled && value.trim()) {
@@ -540,6 +543,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           />
 
           {/* Remote Screenshot (MediaProjection) */}
+          {!IS_DESKTOP && (
           <SettingsSwitch
             label="Remote Screenshot (Full Screen)"
             value={remoteScreenshot}
@@ -557,6 +561,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
                   : 'Enable for MDM Live View and full-screen remote screenshots.'
             }
           />
+          )}
 
           {/* API Endpoints Info */}
           <View style={styles.endpointsContainer}>
@@ -628,7 +633,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
       )}
     </SettingsSection>
 
-    {Platform.OS === 'android' && (
+    {MDM_AGENT_SUPPORTED && (
       <SettingsSection
         title="MDM Agent (Outbound)"
         icon="cloud-sync"
@@ -664,7 +669,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           )}
         </View>
 
-        {!mdmEnrolled && (
+        {!mdmEnrolled && !IS_DESKTOP && (
           <TouchableOpacity
             style={styles.scanQrButton}
             onPress={() => setShowMdmQrScanner(true)}
@@ -691,7 +696,7 @@ export const ApiSettingsSection: React.FC<ApiSettingsSectionProps> = ({
           </Text>
         </TouchableOpacity>
 
-        {mdmEnrolled && (
+        {mdmEnrolled && !IS_DESKTOP && (
           <TouchableOpacity
             style={styles.installerButton}
             onPress={() => navigation.navigate('Installer')}

@@ -687,3 +687,33 @@ index f83033b..74f265d 100644
      fun setBasicAuthCredential(viewWrapper: RNCWebViewWrapper, credential: ReadableMap?) {
          var basicAuthCredential: RNCBasicAuthCredential? = null
          if (credential != null) {
+diff --git a/node_modules/react-native-webview/apple/RNCWebView.mm b/node_modules/react-native-webview/apple/RNCWebView.mm
+index 95c0fcc..f672173 100644
+--- a/node_modules/react-native-webview/apple/RNCWebView.mm
++++ b/node_modules/react-native-webview/apple/RNCWebView.mm
+@@ -52,13 +52,11 @@ auto stringToOnLoadingFinishNavigationTypeEnum(std::string value) {
+     return concreteComponentDescriptorProvider<RNCWebViewComponentDescriptor>();
+ }
+ 
+-#if !TARGET_OS_OSX
+ // Reproduce the idea from here: https://github.com/facebook/react-native/blob/8bd3edec88148d0ab1f225d2119435681fbbba33/React/Fabric/Mounting/ComponentViews/InputAccessory/RCTInputAccessoryComponentView.mm#L142
+ - (void)prepareForRecycle {
+     [super prepareForRecycle];
+     [_view destroyWebView];
+ }
+-#endif // !TARGET_OS_OSX
+ 
+ // Needed because of this: https://github.com/facebook/react-native/pull/37274
+ + (void)load
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+index 7f5c24d..d960979 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+@@ -631,6 +631,7 @@ RCTAutoInsetsProtocol>
+     }
+ #endif // !TARGET_OS_OSX
+     _webView = nil;
++    _source = nil;
+     if (_onContentProcessDidTerminate) {
+       NSMutableDictionary<NSString *, id> *event = [self baseEvent];
+       _onContentProcessDidTerminate(event);

@@ -3,8 +3,8 @@
  * Lock mode, Auto-launch, External app behavior
  */
 
-import React from 'react';
-import { View, Text, StyleSheet, Linking } from 'react-native';
+import React, { useEffect, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, Linking, NativeModules } from 'react-native';
 import {
   SettingsSection,
   SettingsSwitch,
@@ -16,6 +16,7 @@ import {
   UrlListEditor,
 } from '../../../components/settings';
 import { Colors, Spacing, Typography } from '../../../theme';
+import { IS_DESKTOP, IS_MACOS } from '../../../platform/windows/isWindows';
 
 interface SecurityTabProps {
   displayMode: 'webview' | 'external_app' | 'media_player';
@@ -172,6 +173,59 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
   onLockscreenRotationLockEnabledChange,
   lockscreenRotationLockAvailable,
 }) => {
+  const [macPerms, setMacPerms] = useState<{
+    accessibility: boolean;
+    screenRecording: boolean;
+    loginItemEnabled: boolean;
+  }>({
+    accessibility: false,
+    screenRecording: false,
+    loginItemEnabled: false,
+  });
+
+  const refreshMacPermissions = useCallback(async () => {
+    if (!IS_MACOS || !NativeModules.KioskModule?.getMacPermissions) return;
+    try {
+      const res = await NativeModules.KioskModule.getMacPermissions();
+      setMacPerms({
+        accessibility: Boolean(res?.accessibility),
+        screenRecording: Boolean(res?.screenRecording),
+        loginItemEnabled: Boolean(res?.loginItemEnabled),
+      });
+    } catch {
+      // Ignore errors
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMacPermissions();
+  }, [refreshMacPermissions]);
+
+  const handleRequestAccessibility = useCallback(async () => {
+    try {
+      await NativeModules.KioskModule?.requestAccessibilityPermission?.();
+    } finally {
+      setTimeout(refreshMacPermissions, 500);
+    }
+  }, [refreshMacPermissions]);
+
+  const handleRequestScreenRecording = useCallback(async () => {
+    try {
+      await NativeModules.KioskModule?.requestScreenRecordingPermission?.();
+    } finally {
+      setTimeout(refreshMacPermissions, 500);
+    }
+  }, [refreshMacPermissions]);
+
+  const handleToggleLoginItem = useCallback(async (enabled: boolean) => {
+    try {
+      const result = await NativeModules.KioskModule?.setAutoLaunchOnLogin?.(enabled);
+      setMacPerms((prev) => ({ ...prev, loginItemEnabled: Boolean(result) }));
+    } catch {
+      // Ignore errors
+    }
+  }, []);
+
   return (
     <View>
       {/* Lock Mode */}
@@ -191,7 +245,15 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </SettingsInfoBox>
         )}
         
-        {kioskEnabled && (displayMode === 'webview' || displayMode === 'media_player') && isDeviceOwner && (
+        {kioskEnabled && IS_DESKTOP && (
+          <SettingsInfoBox variant="info">
+            <Text style={styles.infoText}>
+              ℹ️ Lock Mode active: hides Dock/Menu Bar, blocks escape shortcuts, and restricts foreground apps to whitelisted apps.
+            </Text>
+          </SettingsInfoBox>
+        )}
+
+        {kioskEnabled && !IS_DESKTOP && (displayMode === 'webview' || displayMode === 'media_player') && isDeviceOwner && (
           <SettingsInfoBox variant="info">
             <Text style={styles.infoText}>
               ℹ️ Screen pinning enabled: Only 5-tap gesture + PIN code allows exit
@@ -199,7 +261,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </SettingsInfoBox>
         )}
         
-        {kioskEnabled && (displayMode === 'webview' || displayMode === 'media_player') && !isDeviceOwner && (
+        {kioskEnabled && !IS_DESKTOP && (displayMode === 'webview' || displayMode === 'media_player') && !isDeviceOwner && (
           <SettingsInfoBox variant="warning">
             <Text style={styles.infoText}>
               ⚠️ Without Device Owner, users can exit via Back + Recent Apps gesture. Set TransKIOSK as Device Owner for complete lockdown.
@@ -207,7 +269,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </SettingsInfoBox>
         )}
         
-        {kioskEnabled && displayMode === 'external_app' && !isDeviceOwner && (
+        {kioskEnabled && !IS_DESKTOP && displayMode === 'external_app' && !isDeviceOwner && (
           <SettingsInfoBox variant="error">
             <Text style={styles.infoText}>
               ⚠️ Device Owner required: Lock Mode will not work in External App mode without Device Owner privileges.
@@ -215,7 +277,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </SettingsInfoBox>
         )}
         
-        {kioskEnabled && displayMode === 'external_app' && isDeviceOwner && (
+        {kioskEnabled && !IS_DESKTOP && displayMode === 'external_app' && isDeviceOwner && (
           <SettingsInfoBox variant="info">
             <Text style={styles.infoText}>
               ℹ️ Lock Mode enabled: Only 5-tap anywhere on screen + PIN code allows exit from external app
@@ -224,7 +286,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
         )}
         
         {/* Power Button Setting - Only show when Lock Mode is enabled and Device Owner */}
-        {kioskEnabled && isDeviceOwner && (
+        {kioskEnabled && isDeviceOwner && !IS_DESKTOP && (
           <>
             <View style={styles.divider} />
             <SettingsSwitch
@@ -251,7 +313,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
         )}
 
         {/* Block factory reset — Device Owner only, independent of Lock Mode (#201) */}
-        {isDeviceOwner && (
+        {isDeviceOwner && !IS_DESKTOP && (
           <>
             <View style={styles.divider} />
             <SettingsSwitch
@@ -287,7 +349,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
         />
 
         {/* System screen-lock compatibility — Device Owner only (#199) */}
-        {isDeviceOwner && (
+        {isDeviceOwner && !IS_DESKTOP && (
           <>
             <View style={styles.divider} />
             <SettingsSwitch
@@ -326,7 +388,70 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </SettingsInfoBox>
         )}
       </SettingsSection>
-      
+
+      {/* macOS System Permissions & OS Override */}
+      {IS_MACOS && (
+        <SettingsSection title="macOS System Permissions & OS Override" icon="shield-lock">
+          <View style={{ marginBottom: Spacing.sm }}>
+            <Text style={styles.infoText}>
+              Accessibility: {macPerms.accessibility ? '✓ Granted' : '⚠ Required'}
+            </Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginBottom: 6 }}>
+              Enables OS-wide TeamViewer mouse/keyboard control and global shortcut blocking (Cmd+Space, Cmd+Tab, Cmd+Q, Mission Control).
+            </Text>
+            {!macPerms.accessibility && (
+              <SettingsButton
+                title="Grant Accessibility Permission"
+                icon="shield-check"
+                variant="primary"
+                onPress={handleRequestAccessibility}
+              />
+            )}
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={{ marginBottom: Spacing.sm }}>
+            <Text style={styles.infoText}>
+              Screen Recording: {macPerms.screenRecording ? '✓ Granted' : '⚠ Required'}
+            </Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginBottom: 6 }}>
+              Enables full-desktop TeamViewer Remote Assist (captures external apps too, not just FreeKiosk).
+            </Text>
+            {!macPerms.screenRecording && (
+              <SettingsButton
+                title="Grant Screen Recording Permission"
+                icon="monitor-screenshot"
+                variant="primary"
+                onPress={handleRequestScreenRecording}
+              />
+            )}
+          </View>
+
+          <SettingsButton
+            title="Refresh Status"
+            icon="refresh"
+            variant="secondary"
+            onPress={refreshMacPermissions}
+          />
+
+          <View style={styles.divider} />
+
+          <SettingsSwitch
+            label="Launch FreeKiosk at Login"
+            hint="Creates ~/Library/LaunchAgents/com.freekiosk.agent.plist to auto-start on macOS login."
+            value={macPerms.loginItemEnabled}
+            onValueChange={handleToggleLoginItem}
+          />
+
+          <SettingsInfoBox variant="info">
+            <Text style={styles.infoText}>
+              🔑 Emergency unlock shortcut: Ctrl + Option + Cmd + K
+            </Text>
+          </SettingsInfoBox>
+        </SettingsSection>
+      )}
+
       {/* Return to Settings */}
       <SettingsSection title="Return to Settings" icon="gesture-tap">
         <SettingsRadioGroup
@@ -408,6 +533,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </>
         )}
         
+        {!IS_DESKTOP && (
         <>
           <View style={styles.divider} />
           <SettingsSwitch
@@ -419,6 +545,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
             onValueChange={onVolumeUp5TapEnabledChange}
           />
         </>
+        )}
         
         <SettingsInfoBox variant="info">
           <Text style={styles.infoText}>
@@ -601,6 +728,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
       )}
       
       {/* Lock Screen Controls */}
+      {!IS_DESKTOP && (
       <SettingsSection title="Lock Screen Controls" icon="lock">
         <SettingsSwitch
           label="Enable Lock Screen Controls"
@@ -672,6 +800,7 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </>
         )}
       </SettingsSection>
+      )}
 
       {/* Return Mechanism Info - Always visible */}
       <SettingsSection variant="info">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { View, StyleSheet, TouchableOpacity, TouchableWithoutFeedback, Text, NativeEventEmitter, NativeModules, AppState, DeviceEventEmitter, Dimensions, Pressable, BackHandler, Keyboard } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, TouchableWithoutFeedback, Text, NativeEventEmitter, NativeModules, AppState, AppStateStatus, DeviceEventEmitter, Dimensions, Pressable, BackHandler, Keyboard } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNBrightness from '../utils/BrightnessModule';
 import { useIsFocused, useFocusEffect } from '@react-navigation/native';
@@ -33,6 +33,8 @@ import { revokeSettingsAccess } from '../utils/authState';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import MdmInstallerFab from '../components/MdmInstallerFab';
 import { mdmAgent } from '../utils/MdmAgentModule';
+
+import { IS_WINDOWS, IS_MACOS, IS_DESKTOP } from '../platform/windows/isWindows';
 
 const { HttpServerModule } = NativeModules;
 
@@ -228,7 +230,7 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
 
   // AppState listener - detects when the app returns to the foreground
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', async nextAppState => {
+    const handleAppStateChange = async (nextAppState: AppStateStatus) => {
       // App returned to foreground (from background or inactive state)
       if (appStateRef.current.match(/inactive|background/) && nextAppState === 'active') {
         // CRITICAL: Update appStateRef IMMEDIATELY before any async work
@@ -249,13 +251,13 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
           console.log('[KioskScreen] AppState: skipping relaunch (screensaver active)');
           return;
         }
-        
+
         try {
           // CRITICAL: Read current mode from storage to avoid stale closure values
           // (user may have just switched from single→multi in settings)
           const currentExternalAppMode = await StorageService.getExternalAppMode();
           const currentDisplayMode = await StorageService.getDisplayMode();
-          
+
           // Multi-app mode: ALWAYS return to grid, never relaunch any specific app
           if (currentExternalAppMode === 'multi' && currentDisplayMode === 'external_app') {
             // Still clear voluntary return flag if set
@@ -268,29 +270,29 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
             setCountdownActive(false); // Cancel any active countdown
             return;
           }
-          
+
           // === Single app mode logic below ===
-          
+
           // 1. First check the native flag (5-tap voluntary return)
           const shouldBlock = await KioskModule.shouldBlockAutoRelaunch();
-          
+
           if (shouldBlock) {
             // Clear the flag after reading it
             await KioskModule.clearBlockAutoRelaunch();
             setIsAppLaunched(false);
             return;
           }
-          
+
           // 2. Then check the back button mode
           // IMPORTANT: Read directly from storage to get the current value
           const currentBackButtonMode = await StorageService.getBackButtonMode();
-          
+
           if (currentBackButtonMode === 'test') {
             // Mode test: pas de relance auto
             setIsAppLaunched(false);
             return;
           }
-          
+
           if (currentBackButtonMode === 'timer') {
             // Mode timer: afficher countdown puis relancer
             const timerDelay = await StorageService.getBackButtonTimerDelay();
@@ -299,7 +301,7 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
             setIsAppLaunched(false);
             return;
           }
-          
+
           // Mode immediate: relancer directement
           const currentPackage = await StorageService.getExternalAppPackage();
           if (currentDisplayMode === 'external_app' && currentPackage) {
@@ -314,10 +316,19 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
       } else {
         appStateRef.current = nextAppState;
       }
-    });
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    const winActivation = IS_WINDOWS
+      ? DeviceEventEmitter.addListener(
+          'onWindowAppStateChange',
+          (s: 'active' | 'background') => handleAppStateChange(s),
+        )
+      : null;
 
     return () => {
       subscription.remove();
+      winActivation?.remove();
       if (appLaunchTimeoutRef.current) {
         clearTimeout(appLaunchTimeoutRef.current);
       }
@@ -463,6 +474,14 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
       await ApiService.initialize({
         onSetBrightness: async (value: number) => {
           try {
+            if (IS_MACOS) {
+              const normalizedValue = Math.max(0, Math.min(1, value / 100));
+              setDefaultBrightness(normalizedValue);
+              await StorageService.saveDefaultBrightness(normalizedValue);
+              ApiService.updateStatus({ brightness: value });
+              console.log('[API] macOS brightness synced to', value);
+              return;
+            }
             // Skip if brightness management is disabled
             if (!brightnessManagementRef.current) {
               console.log('[API] Brightness management disabled, ignoring setBrightness');
@@ -488,12 +507,13 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
           }
         },
         onScreensaverOn: async () => {
-          // Don't enable screensaver if keepScreenOn is off (system manages sleep)
-          if (!keepScreenOnRef.current) {
+          // Don't enable screensaver if keepScreenOn is off (system manages sleep) on Android
+          if (!IS_MACOS && !keepScreenOnRef.current) {
             console.log('[API] Screensaver ON ignored — keepScreenOn is disabled, system manages sleep');
             return;
           }
           setScreensaverEnabled(true);
+          setIsScreensaverActive(true);
           await StorageService.saveScreensaverEnabled(true);
           console.log('[API] Screensaver setting ENABLED');
         },
@@ -523,10 +543,18 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
         onWake: () => {
           setIsScreensaverActive(false);
           resetTimer();
+          if (IS_MACOS) {
+            KioskModule.turnScreenOn()
+              .catch((e: any) => console.warn('[API] macOS wake failed:', e));
+          }
           console.log('[API] Wake');
         },
         onReload: () => {
-          setWebViewKey(prev => prev + 1);
+          if (IS_MACOS && webViewRef.current) {
+            webViewRef.current.reload();
+          } else {
+            setWebViewKey(prev => prev + 1);
+          }
           console.log('[API] Reload triggered');
         },
         onSetUrl: async (newUrl: string) => {
@@ -543,6 +571,11 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
         },
         onSetVolume: async (value: number) => {
           try {
+            if (IS_MACOS) {
+              ApiService.updateStatus({ volume: value });
+              console.log('[API] macOS volume synced to', value);
+              return;
+            }
             // API sends 0-100, native module handles it
             if (HttpServerModule?.setVolume) {
               await HttpServerModule.setVolume(value);
@@ -739,10 +772,34 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
             console.log('[API] Switched to external_app mode:', target);
           }
         },
+        onKioskMode: async (enabled: boolean) => {
+          kioskEnabledRef.current = enabled;
+          await StorageService.saveKioskEnabled(enabled);
+          ApiService.updateStatus({ kioskMode: enabled });
+          console.log('[API] Kiosk mode set to', enabled);
+        },
+        onBringToFront: async () => {
+          try { await OverlayServiceModule.stopOverlayService(); } catch {}
+          setIsScreensaverActive(false);
+          resetTimer();
+          if (IS_MACOS && KioskModule?.bringToFront) {
+            await KioskModule.bringToFront();
+          }
+          console.log('[API] Brought FreeKiosk to front');
+        },
       });
       
       // Auto-start the API server if enabled
       await ApiService.autoStart();
+
+      if (IS_DESKTOP) {
+        try {
+          const info = await mdmAgent.getAgentInfo();
+          if (info.enabled) await mdmAgent.startAgent();
+        } catch (e) {
+          console.warn('[MDM] Windows agent autostart failed', e);
+        }
+      }
 
       // Auto-start MQTT client if enabled
       try {
@@ -1016,6 +1073,7 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
   );
 
   const showInstallerFab = useMemo(() => {
+    if (IS_DESKTOP) return false;
     if (!mdmEnrolled || isScreensaverActive || isScheduledSleep) return false;
 
     if (displayMode === 'external_app') {
@@ -1430,7 +1488,9 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
 
   useEffect(() => {
     // Event emitter for native events (MainActivity)
-    const eventEmitter = new NativeEventEmitter(NativeModules.DeviceEventManagerModule);
+    const eventEmitter = NativeModules.DeviceEventManagerModule
+      ? new NativeEventEmitter(NativeModules.DeviceEventManagerModule)
+      : DeviceEventEmitter;
 
     // Listen for app return events (fired from MainActivity.onResume)
     const appReturnedListener = eventEmitter.addListener(
@@ -1902,6 +1962,13 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
 
       if (savedKioskEnabled) {
         try {
+          if (IS_MACOS && KioskModule.setAllowedApps) {
+            const allowedBundleIds = [
+              ...(savedExternalAppPackage ? [savedExternalAppPackage] : []),
+              ...savedManagedApps.map((a) => a.packageName),
+            ].filter(Boolean);
+            await KioskModule.setAllowedApps(allowedBundleIds);
+          }
           // Pass external app package so it gets added to whitelist
           const packageToWhitelist = savedDisplayMode === 'external_app' && savedExternalAppPackage ? savedExternalAppPackage : undefined;
           await KioskModule.startLockTask(packageToWhitelist, savedAllowPowerButton, savedAllowNotifications, savedAllowSystemInfo, savedEmergencyEnabled);
@@ -1911,6 +1978,9 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
       } else {
         try {
           await KioskModule.stopLockTask();
+          if (IS_MACOS && KioskModule.setKioskMode) {
+            await KioskModule.setKioskMode(false);
+          }
         } catch {
           // Silent fail
         }
@@ -2136,7 +2206,9 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
   // #190 — Native inactivity countdown expired (External App mode) → run the same
   // screensaver-activation path the JS timer would have run.
   useEffect(() => {
-    const emitter = new NativeEventEmitter(NativeModules.DeviceEventManagerModule);
+    const emitter = NativeModules.DeviceEventManagerModule
+      ? new NativeEventEmitter(NativeModules.DeviceEventManagerModule)
+      : DeviceEventEmitter;
     const sub = emitter.addListener('inactivityExpiredNative', () => {
       if (displayMode !== 'external_app') return;
       console.log('[KioskScreen] Native inactivity event received — triggering screensaver');
@@ -2523,6 +2595,22 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
       const finalButtonPosition = buttonPos ?? returnButtonPosition;
 
       if (!kioskEnabledRef.current) {
+        // On macOS, always show the floating return-to-Kiosk pill above external apps.
+        if (IS_MACOS) {
+          try {
+            await OverlayServiceModule.startOverlayService(
+              finalTapCount,
+              finalTapTimeout,
+              finalReturnMode,
+              finalButtonPosition,
+              packageName,
+              autoRelaunchApp,
+              allowNotifications
+            );
+          } catch (overlayError) {
+            console.warn('[KioskScreen] Failed to start macOS overlay service:', overlayError);
+          }
+        }
         await AppLauncherModule.launchExternalApp(packageName);
         setIsAppLaunched(true);
         return;
@@ -2708,8 +2796,8 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
               urlFilterMode={urlFilterEnabled ? urlFilterMode : undefined}
               urlFilterPatterns={urlFilterEnabled ? urlFilterList : undefined}
               urlFilterShowFeedback={urlFilterShowFeedback}
-              pdfViewerEnabled={pdfViewerEnabled}
-              printEnabled={printEnabled}
+              pdfViewerEnabled={pdfViewerEnabled && !IS_DESKTOP}
+              printEnabled={printEnabled && !IS_DESKTOP}
               printPaperSize={printPaperSize}
               zoomLevel={zoomLevel}
               zoomMode={zoomMode}

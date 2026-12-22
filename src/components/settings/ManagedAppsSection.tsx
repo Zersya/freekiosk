@@ -16,11 +16,14 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
+  TextInput,
+  ScrollView,
 } from 'react-native';
 import { ManagedApp, createManagedApp, isValidPackageName } from '../../types/managedApps';
 import AppLauncherModule, { AppInfoAll } from '../../utils/AppLauncherModule';
 import { Colors, Spacing, Typography } from '../../theme';
 import Icon from '../Icon';
+import { IS_DESKTOP, IS_MACOS } from '../../platform/windows/isWindows';
 
 interface ManagedAppsSectionProps {
   managedApps: ManagedApp[];
@@ -39,6 +42,7 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
   const [allApps, setAllApps] = useState<AppInfoAll[]>([]);
   const [showAllPackages, setShowAllPackages] = useState(false);
   const [loadingApps, setLoadingApps] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const loadInstalledApps = useCallback(async () => {
     try {
@@ -49,6 +53,7 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
       const existingPackages = new Set(managedApps.map(a => a.packageName));
       const filtered = apps.filter(a => !existingPackages.has(a.packageName));
       setAllApps(filtered);
+      setSearchQuery('');
       setShowAppPicker(true);
     } catch (error) {
       Alert.alert('Error', `Unable to load apps: ${error}`);
@@ -57,14 +62,21 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
     }
   }, [managedApps]);
 
-  // Derived list: filter by showAllPackages toggle
-  const installedApps = showAllPackages
+  // Derived list: filter by showAllPackages toggle and search query
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const installedApps = (showAllPackages
     ? allApps
-    : allApps.filter(a => a.hasLauncherActivity);
+    : allApps.filter(a => a.hasLauncherActivity)
+  ).filter(a =>
+    !normalizedQuery ||
+    a.appName.toLowerCase().includes(normalizedQuery) ||
+    a.packageName.toLowerCase().includes(normalizedQuery)
+  );
 
   const handleAddApp = useCallback((app: AppInfoAll) => {
     const newApp = createManagedApp(app.packageName, app.appName);
     onManagedAppsChange([...managedApps, newApp]);
+    setSearchQuery('');
     setShowAppPicker(false);
   }, [managedApps, onManagedAppsChange]);
 
@@ -141,6 +153,7 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
             value={app.launchOnBoot}
             onToggle={() => handleToggle(app.packageName, 'launchOnBoot')}
           />
+          {!IS_DESKTOP && (
           <ToggleRow
             label="Keep Alive"
             hint="Monitor and restart if the app closes or crashes"
@@ -148,7 +161,8 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
             value={app.keepAlive}
             onToggle={() => handleToggle(app.packageName, 'keepAlive')}
           />
-          {isDeviceOwner && (
+          )}
+          {isDeviceOwner && !IS_DESKTOP && (
             <ToggleRow
               label="Allow Accessibility"
               hint="Permit this app's accessibility services"
@@ -201,20 +215,31 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
         )}
       </TouchableOpacity>
 
-      {/* App picker modal */}
-      <Modal
-        visible={showAppPicker}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowAppPicker(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+      {/* App picker: inline card on macOS (RN macOS Modal is a no-op), Modal elsewhere */}
+      {IS_MACOS ? (
+        showAppPicker && (
+          <View style={styles.inlinePickerCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select an Application</Text>
-              <TouchableOpacity onPress={() => setShowAppPicker(false)}>
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchQuery('');
+                  setShowAppPicker(false);
+                }}
+              >
                 <Icon name="close" size={24} color={Colors.textPrimary} />
               </TouchableOpacity>
+            </View>
+            <View style={styles.searchRow}>
+              <Icon name="magnify" size={18} color={Colors.textSecondary} style={{ marginRight: 8 }} />
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search applications..."
+                placeholderTextColor={Colors.textDisabled}
+                autoCorrect={false}
+              />
             </View>
             <View style={styles.showAllToggle}>
               <Icon name="package-variant" size={16} color={Colors.textSecondary} style={{ marginRight: 6 }} />
@@ -226,51 +251,121 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
                 thumbColor={showAllPackages ? Colors.primary : '#ccc'}
               />
             </View>
-            <FlatList
-              data={installedApps}
-              keyExtractor={item => item.packageName}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.pickerItem}
-                  onPress={() => handleAddApp(item)}
-                >
-                  <View style={[
-                    styles.pickerIconCircle,
-                    !item.hasLauncherActivity && styles.pickerIconCircleService,
-                  ]}>
-                    <Text style={[
-                      styles.pickerIconText,
-                      !item.hasLauncherActivity && styles.pickerIconTextService,
-                    ]}>
-                      {item.hasLauncherActivity
-                        ? item.appName.charAt(0).toUpperCase()
-                        : '⚙'}
-                    </Text>
-                  </View>
-                  <View style={styles.pickerInfo}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Text style={styles.pickerAppName}>{item.appName}</Text>
-                      {!item.hasLauncherActivity && (
-                        <View style={styles.serviceBadge}>
-                          <Text style={styles.serviceBadgeText}>service</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.pickerPackageName}>{item.packageName}</Text>
-                  </View>
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={
+            <ScrollView style={{ maxHeight: 360 }} nestedScrollEnabled>
+              {installedApps.length === 0 ? (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyText}>
-                    {loadingApps ? 'Loading...' : 'All installed apps are already managed'}
+                    {loadingApps ? 'Loading...' : normalizedQuery ? 'No matching applications' : 'All installed apps are already managed'}
                   </Text>
                 </View>
-              }
-            />
+              ) : (
+                installedApps.map(item => (
+                  <TouchableOpacity
+                    key={item.packageName}
+                    style={styles.pickerItem}
+                    onPress={() => handleAddApp(item)}
+                  >
+                    <View style={[
+                      styles.pickerIconCircle,
+                      !item.hasLauncherActivity && styles.pickerIconCircleService,
+                    ]}>
+                      <Text style={[
+                        styles.pickerIconText,
+                        !item.hasLauncherActivity && styles.pickerIconTextService,
+                      ]}>
+                        {item.hasLauncherActivity
+                          ? item.appName.charAt(0).toUpperCase()
+                          : '⚙'}
+                      </Text>
+                    </View>
+                    <View style={styles.pickerInfo}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={styles.pickerAppName}>{item.appName}</Text>
+                        {!item.hasLauncherActivity && (
+                          <View style={styles.serviceBadge}>
+                            <Text style={styles.serviceBadgeText}>service</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.pickerPackageName}>{item.packageName}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
           </View>
-        </View>
-      </Modal>
+        )
+      ) : (
+        <Modal
+          visible={showAppPicker}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowAppPicker(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Select an Application</Text>
+                <TouchableOpacity onPress={() => setShowAppPicker(false)}>
+                  <Icon name="close" size={24} color={Colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
+              <View style={styles.showAllToggle}>
+                <Icon name="package-variant" size={16} color={Colors.textSecondary} style={{ marginRight: 6 }} />
+                <Text style={styles.showAllLabel}>Show all packages (services, VPNs…)</Text>
+                <Switch
+                  value={showAllPackages}
+                  onValueChange={setShowAllPackages}
+                  trackColor={{ false: Colors.border, true: Colors.primary + '66' }}
+                  thumbColor={showAllPackages ? Colors.primary : '#ccc'}
+                />
+              </View>
+              <FlatList
+                data={installedApps}
+                keyExtractor={item => item.packageName}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.pickerItem}
+                    onPress={() => handleAddApp(item)}
+                  >
+                    <View style={[
+                      styles.pickerIconCircle,
+                      !item.hasLauncherActivity && styles.pickerIconCircleService,
+                    ]}>
+                      <Text style={[
+                        styles.pickerIconText,
+                        !item.hasLauncherActivity && styles.pickerIconTextService,
+                      ]}>
+                        {item.hasLauncherActivity
+                          ? item.appName.charAt(0).toUpperCase()
+                          : '⚙'}
+                      </Text>
+                    </View>
+                    <View style={styles.pickerInfo}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={styles.pickerAppName}>{item.appName}</Text>
+                        {!item.hasLauncherActivity && (
+                          <View style={styles.serviceBadge}>
+                            <Text style={styles.serviceBadgeText}>service</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.pickerPackageName}>{item.packageName}</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+                ListEmptyComponent={
+                  <View style={styles.emptyState}>
+                    <Text style={styles.emptyText}>
+                      {loadingApps ? 'Loading...' : 'All installed apps are already managed'}
+                    </Text>
+                  </View>
+                }
+              />
+            </View>
+          </View>
+        </Modal>
+      )}
     </View>
   );
 };
@@ -443,6 +538,30 @@ const styles = StyleSheet.create({
   modalTitle: {
     ...Typography.sectionTitle,
     fontSize: 18,
+  },
+  inlinePickerCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginTop: Spacing.md,
+    overflow: 'hidden',
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  searchInput: {
+    flex: 1,
+    height: 36,
+    fontSize: 14,
+    color: Colors.textPrimary,
+    paddingVertical: 4,
   },
   pickerItem: {
     flexDirection: 'row',

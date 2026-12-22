@@ -50,6 +50,7 @@ import { ScreenScheduleRule } from '../../types/screenScheduler';
 import { ManagedApp } from '../../types/managedApps';
 import { MediaItem, MediaFitMode, generateMediaItemId, detectMediaType } from '../../types/mediaPlayer';
 import FilePickerModule from '../../utils/FilePickerModule';
+import { IS_MACOS } from '../../platform/windows/isWindows';
 
 const { KioskModule, RotationControlModule, AudioControlModule } = NativeModules;
 
@@ -2218,30 +2219,58 @@ const SettingsScreenNew: React.FC<SettingsScreenProps> = ({ navigation }) => {
         )}
       </ScrollView>
 
-      {/* App Picker Modal */}
-      <Modal visible={showAppPicker} animationType="slide" onRequestClose={() => setShowAppPicker(false)}>
-        <View style={settingsStyles.appPickerContainer}>
-          <View style={settingsStyles.appPickerHeader}>
-            <Text style={settingsStyles.appPickerTitle}>📱 Select an App</Text>
-            <TouchableOpacity
-              style={settingsStyles.appPickerCloseButton}
-              onPress={() => setShowAppPicker(false)}
-            >
-              <Text style={settingsStyles.appPickerCloseText}>✕</Text>
-            </TouchableOpacity>
+      {/* App Picker: absolute overlay on macOS (RN macOS Modal is a no-op), Modal elsewhere */}
+      {IS_MACOS ? (
+        showAppPicker && (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: '#fff', zIndex: 9999 }]}>
+            <View style={settingsStyles.appPickerContainer}>
+              <View style={settingsStyles.appPickerHeader}>
+                <Text style={settingsStyles.appPickerTitle}>📱 Select an App</Text>
+                <TouchableOpacity
+                  style={settingsStyles.appPickerCloseButton}
+                  onPress={() => setShowAppPicker(false)}
+                >
+                  <Text style={settingsStyles.appPickerCloseText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                data={installedApps}
+                keyExtractor={(item) => item.packageName}
+                renderItem={({ item }) => (
+                  <TouchableOpacity style={settingsStyles.appItem} onPress={() => selectApp(item)}>
+                    <Text style={settingsStyles.appName}>{item.appName}</Text>
+                    <Text style={settingsStyles.appPackage}>{item.packageName}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+            </View>
           </View>
-          <FlatList
-            data={installedApps}
-            keyExtractor={(item) => item.packageName}
-            renderItem={({ item }) => (
-              <TouchableOpacity style={settingsStyles.appItem} onPress={() => selectApp(item)}>
-                <Text style={settingsStyles.appName}>{item.appName}</Text>
-                <Text style={settingsStyles.appPackage}>{item.packageName}</Text>
+        )
+      ) : (
+        <Modal visible={showAppPicker} animationType="slide" onRequestClose={() => setShowAppPicker(false)}>
+          <View style={settingsStyles.appPickerContainer}>
+            <View style={settingsStyles.appPickerHeader}>
+              <Text style={settingsStyles.appPickerTitle}>📱 Select an App</Text>
+              <TouchableOpacity
+                style={settingsStyles.appPickerCloseButton}
+                onPress={() => setShowAppPicker(false)}
+              >
+                <Text style={settingsStyles.appPickerCloseText}>✕</Text>
               </TouchableOpacity>
-            )}
-          />
-        </View>
-      </Modal>
+            </View>
+            <FlatList
+              data={installedApps}
+              keyExtractor={(item) => item.packageName}
+              renderItem={({ item }) => (
+                <TouchableOpacity style={settingsStyles.appItem} onPress={() => selectApp(item)}>
+                  <Text style={settingsStyles.appName}>{item.appName}</Text>
+                  <Text style={settingsStyles.appPackage}>{item.packageName}</Text>
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </Modal>
+      )}
 
       {/* Recurring Event Editor Modal */}
       <RecurringEventEditor

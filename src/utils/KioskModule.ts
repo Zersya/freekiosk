@@ -52,6 +52,9 @@ interface KioskModuleInterface {
   // tag is the React node handle of the WebView (from findNodeHandle).
   pauseWebView(tag: number): Promise<boolean>;
   resumeWebView(tag: number): Promise<boolean>;
+  // macOS kiosk extensions
+  setAllowedApps?(bundleIds: string[]): Promise<boolean>;
+  setKioskMode?(enabled: boolean): Promise<void>;
 }
 
 const { KioskModule } = NativeModules;
