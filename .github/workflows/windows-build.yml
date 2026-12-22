@@ -36,6 +36,8 @@ jobs:
 
       - name: Build and deploy
         shell: pwsh
+        env:
+          MinimumVisualStudioVersion: '17.0'
         run: |
           $attempts = 0
           $success = $false
